@@ -5,18 +5,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile & Sign (API 19 v1)
+      - name: Compile & Sign (API 16 SHA1 v1)
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
           AJAR=$(ls $ANDROID_HOME/platforms/android-*/android.jar | sort -V | tail -n 1)
           mkdir -p build
           javac -Xlint:-options -source 8 -target 8 -cp "$AJAR" -d build src/com/ekran/MainActivity.java
-          "$BT/d8" --min-api 19 --lib "$AJAR" --output build $(find build -name "*.class")
-          "$BT/aapt2" link -o unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml --min-sdk-version 19 --target-sdk-version 19
+          "$BT/d8" --min-api 16 --lib "$AJAR" --output build $(find build -name "*.class")
+          "$BT/aapt2" link -o unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml --min-sdk-version 16 --target-sdk-version 17
           (cd build && zip -q -u ../unsigned.apk classes.dex)
           "$BT/zipalign" -f 4 unsigned.apk aligned.apk
-          keytool -genkeypair -keystore debug.jks -storepass 123456 -keypass 123456 -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Ekran"
-          "$BT/apksigner" sign --ks debug.jks --ks-pass pass:123456 --v1-signing-enabled true --v2-signing-enabled false --out Ekran2.apk aligned.apk
+          keytool -genkeypair -keystore debug.jks -storepass 123456 -keypass 123456 -alias key -keyalg RSA -sigalg SHA1withRSA -keysize 2048 -validity 10000 -dname "CN=Ekran"
+          "$BT/apksigner" sign --min-sdk-version 16 --ks debug.jks --ks-pass pass:123456 --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false --v4-signing-enabled false --out Ekran2.apk aligned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Ekran2-APK
