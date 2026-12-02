@@ -3,7 +3,7 @@
     package="com.ekran"
     android:versionCode="1"
     android:versionName="1.0">
-    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
+    <uses-sdk android:minSdkVersion="16" android:targetSdkVersion="17" />
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Ekran 2" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity android:name=".MainActivity"
