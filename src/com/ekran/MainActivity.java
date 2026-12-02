@@ -11,7 +11,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -21,23 +20,24 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
     private volatile boolean running = false;
+    private ServerSocket serverSocket;
     private Socket socket;
     private MediaCodec codec;
-    private String currentIp;
     private boolean debugMode = false;
     private boolean inStream = false;
 
@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
     private volatile int droppedFrames = 0;
     private volatile int streamWidth = 0;
     private volatile int streamHeight = 0;
-    private volatile String streamStatus = "Baglaniyor...";
+    private volatile String streamStatus = "PC bekleniyor...";
     private long connectTimeMs = 0;
 
     private TextView debugView;
@@ -66,7 +66,6 @@ public class MainActivity extends Activity {
         inStream = false;
 
         SharedPreferences prefs = getPreferences(MODE_PRIVATE);
-        String savedIp = prefs.getString("ip", "192.168.42.99");
         boolean savedDebug = prefs.getBoolean("debug", false);
 
         LinearLayout root = new LinearLayout(this);
@@ -76,27 +75,17 @@ public class MainActivity extends Activity {
         root.setPadding(80, 40, 80, 40);
 
         TextView title = new TextView(this);
-        title.setText("Ekran 2 Baglantisi");
+        title.setText("Ekran 2 (Sabit USB Baglantisi)");
         title.setTextColor(Color.WHITE);
         title.setTextSize(22);
         title.setTypeface(null, Typeface.BOLD);
-        title.setPadding(0, 0, 0, 24);
+        title.setPadding(0, 0, 0, 12);
 
-        GradientDrawable inputBg = new GradientDrawable();
-        inputBg.setColor(Color.parseColor("#242424"));
-        inputBg.setStroke(2, Color.parseColor("#4A90E2"));
-        inputBg.setCornerRadius(10);
-
-        final EditText ipInput = new EditText(this);
-        ipInput.setText(savedIp);
-        ipInput.setHint("PC IP Adresi (ornek: 192.168.42.99)");
-        ipInput.setHintTextColor(Color.parseColor("#888888"));
-        ipInput.setTextColor(Color.WHITE);
-        ipInput.setTextSize(20);
-        ipInput.setSingleLine(true);
-        ipInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        ipInput.setBackground(inputBg);
-        ipInput.setPadding(24, 18, 24, 18);
+        TextView sub = new TextView(this);
+        sub.setText("IP gerekmez. Kablo takili ve PC sunucusu aciksa direkt baslar.");
+        sub.setTextColor(Color.parseColor("#AAAAAA"));
+        sub.setTextSize(14);
+        sub.setPadding(0, 0, 0, 24);
 
         final CheckBox debugCheck = new CheckBox(this);
         debugCheck.setText("Debug Modu (Ekranda canli yayin bilgilerini goster)");
@@ -105,7 +94,7 @@ public class MainActivity extends Activity {
         debugCheck.setChecked(savedDebug);
         LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        checkParams.setMargins(0, 20, 0, 24);
+        checkParams.setMargins(0, 0, 0, 28);
         debugCheck.setLayoutParams(checkParams);
 
         GradientDrawable btnBg = new GradientDrawable();
@@ -113,19 +102,17 @@ public class MainActivity extends Activity {
         btnBg.setCornerRadius(10);
 
         Button btn = new Button(this);
-        btn.setText("Baglan (Port 5000)");
+        btn.setText("Yayini Baslat");
         btn.setTextColor(Color.WHITE);
-        btn.setTextSize(18);
+        btn.setTextSize(19);
         btn.setTypeface(null, Typeface.BOLD);
         btn.setBackground(btnBg);
-        btn.setPadding(24, 18, 24, 18);
+        btn.setPadding(32, 20, 32, 20);
         btn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                currentIp = ipInput.getText().toString().trim();
                 debugMode = debugCheck.isChecked();
                 getPreferences(MODE_PRIVATE).edit()
-                        .putString("ip", currentIp)
                         .putBoolean("debug", debugMode)
                         .apply();
                 startViewer();
@@ -133,7 +120,7 @@ public class MainActivity extends Activity {
         });
 
         root.addView(title);
-        root.addView(ipInput);
+        root.addView(sub);
         root.addView(debugCheck);
         root.addView(btn);
         setContentView(root);
@@ -167,7 +154,7 @@ public class MainActivity extends Activity {
             debugView.setTypeface(Typeface.MONOSPACE);
             debugView.setTextSize(12);
             debugView.setPadding(16, 12, 16, 12);
-            debugView.setText("Debug baslatiliyor...");
+            debugView.setText("USB tuneli bekleniyor...");
 
             FrameLayout.LayoutParams overlayParams = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -218,14 +205,14 @@ public class MainActivity extends Activity {
                 String info = String.format(Locale.US,
                         "[DEBUG KONSOL]\n" +
                         "Durum  : %s\n" +
-                        "Sunucu : %s:5000\n" +
+                        "Mod    : USB ADB Tuneli (Sabit)\n" +
                         "Cozun. : %s\n" +
                         "FPS    : %d fps\n" +
                         "Hiz    : %.2f Mbps (Toplam: %.1f MB)\n" +
                         "Kare   : %d (Atlanan: %d)\n" +
                         "Sure   : %02d:%02d\n" +
                         "[Kapatmak icin Geri tusuna basin]",
-                        streamStatus, currentIp, res, fps, mbps, totalMb,
+                        streamStatus, res, fps, mbps, totalMb,
                         curFrames, droppedFrames, sec / 60, sec % 60);
 
                 debugView.setText(info);
@@ -243,7 +230,7 @@ public class MainActivity extends Activity {
         droppedFrames = 0;
         streamWidth = 0;
         streamHeight = 0;
-        streamStatus = "Baglaniyor...";
+        streamStatus = "PC bekleniyor...";
         connectTimeMs = SystemClock.elapsedRealtime();
 
         runOnUiThread(new Runnable() {
@@ -257,10 +244,18 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    socket = new Socket();
+                    serverSocket = new ServerSocket();
+                    serverSocket.setReuseAddress(true);
+                    serverSocket.bind(new InetSocketAddress(5000));
+
+                    socket = serverSocket.accept();
                     socket.setTcpNoDelay(true);
-                    socket.connect(new InetSocketAddress(currentIp, 5000), 5000);
+                    OutputStream out = socket.getOutputStream();
+                    out.write(1);
+                    out.flush();
+
                     streamStatus = "Aktif (H.264 HW)";
+                    connectTimeMs = SystemClock.elapsedRealtime();
                     InputStream in = socket.getInputStream();
 
                     MediaFormat format = MediaFormat.createVideoFormat("video/avc", 1024, 768);
@@ -341,14 +336,16 @@ public class MainActivity extends Activity {
                         }
                     }
                 } catch (final Exception e) {
-                    streamStatus = "Hata: " + e.getMessage();
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            Toast.makeText(MainActivity.this, "Hata: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                            showMenu();
-                        }
-                    });
+                    if (running) {
+                        streamStatus = "Hata: " + e.getMessage();
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                Toast.makeText(MainActivity.this, "Baglanti kesildi", Toast.LENGTH_SHORT).show();
+                                showMenu();
+                            }
+                        });
+                    }
                 } finally {
                     stopStream();
                 }
@@ -371,6 +368,8 @@ public class MainActivity extends Activity {
         if (uiHandler != null && debugUpdater != null) {
             uiHandler.removeCallbacks(debugUpdater);
         }
+        try { if (serverSocket != null) serverSocket.close(); } catch (Exception ignored) {}
+        serverSocket = null;
         try { if (socket != null) socket.close(); } catch (Exception ignored) {}
         socket = null;
         try {
